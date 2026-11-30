@@ -73,11 +73,10 @@ export default function BomDetailPage() {
 
   const [users, setUsers] = useState([]);
   const [currentUserId, setCurrentUserId] = useState('');
+  const [currentUserRole, setCurrentUserRole] = useState('');
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('erp_user');
-      if (raw) setCurrentUserId(JSON.parse(raw).id || '');
-    } catch (e) { /* ignore */ }
+    const u = getUser();
+    if (u) { setCurrentUserId(u.id || ''); setCurrentUserRole(u.role || ''); }
   }, []);
   const [showQueryModal, setShowQueryModal] = useState(false);
   const [queryTargetId, setQueryTargetId] = useState('');
@@ -102,13 +101,6 @@ export default function BomDetailPage() {
     if (!u) return 'Unknown user';
     return u.name || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email;
   }
-  function getUserRole(userId) {
-    const fromChain = approvalRequest?.actorNames?.[userId];
-    if (fromChain?.role) return fromChain.role.replace(/_/g, ' ');
-    const u = users.find((x) => x.id === userId);
-    return u?.role ? u.role.replace(/_/g, ' ') : '';
-  }
-
   const fetchBom = useCallback(async () => {
     setLoading(true);
     try {
@@ -356,6 +348,17 @@ export default function BomDetailPage() {
   const canEditItems = bom.status === 'DRAFT' || (bom.status === 'PENDING_APPROVAL' && bom.createdBy === currentUserId && hasOpenQueryForEdit);
 
   const totalCost = bom.items?.reduce((s, i) => s + (i.totalCost || 0), 0) || 0;
+
+  // Queries flow one way: an assigned approver in the live chain asks the
+  // creator for clarification - never the creator asking an approver, and
+  // never approver-to-approver (mirrors the backend's raiseQuery check).
+  // SUPER_ADMIN can act in place of any approver here, same bypass the
+  // generic workflow-approve action already has.
+  const chainApproverIds = (approvalRequest?.workflow?.steps || [])
+    .filter((s) => s.approverUserId && s.level <= (approvalRequest?.currentLevel ?? 0))
+    .map((s) => s.approverUserId);
+  const canRaiseQuery = !!bom.createdBy && !!currentUserId && currentUserId !== bom.createdBy
+    && (chainApproverIds.includes(currentUserId) || currentUserRole === 'SUPER_ADMIN');
 
   return (
     <AppLayout>
@@ -748,9 +751,11 @@ export default function BomDetailPage() {
         })()}
         {bom.status === 'PENDING_APPROVAL' && (
           <div className="bg-white rounded-xl shadow-sm border p-4 mt-6 flex items-center justify-between">
-            <span className="text-sm text-gray-600">Spotted something that needs clarifying before you act? You can still raise a query while this is under review.</span>
-            {elementVisible('page.bom.button.raiseQuery') && (
-              <button onClick={() => { setShowQueryModal(true); setQueryError(''); }} disabled={!!previewRole} className="bg-amber-500 text-white px-4 py-2 rounded-lg text-sm hover:bg-amber-600 disabled:opacity-50">Raise Query</button>
+            <span className="text-sm text-gray-600">
+              {canRaiseQuery ? 'Spotted something that needs clarifying before you act? You can still raise a query while this is under review.' : 'Under review.'}
+            </span>
+            {elementVisible('page.bom.button.raiseQuery') && canRaiseQuery && (
+              <button onClick={() => { setQueryTargetId(bom.createdBy); setShowQueryModal(true); setQueryError(''); }} disabled={!!previewRole} className="bg-amber-500 text-white px-4 py-2 rounded-lg text-sm hover:bg-amber-600 disabled:opacity-50">Raise Query</button>
             )}
           </div>
         )}
@@ -795,28 +800,16 @@ export default function BomDetailPage() {
             <div className="bg-white rounded-xl shadow-lg w-full max-w-md">
               <div className="p-5 border-b">
                 <h2 className="font-semibold text-gray-800">Raise a Query</h2>
-                <p className="text-xs text-gray-500 mt-1">Ask the creator or anyone assigned as an approver anywhere in this chain.</p>
+                <p className="text-xs text-gray-500 mt-1">Ask the creator for clarification before you act on this BOM.</p>
               </div>
               <div className="p-5 space-y-3">
                 {queryError && <div className="bg-red-50 text-red-600 px-3 py-2 rounded text-sm">{queryError}</div>}
                 <div>
                   <label className="block text-sm text-gray-600 mb-1">Ask</label>
-                  <select className="w-full border rounded-lg px-3 py-2 text-sm" value={queryTargetId} onChange={(e) => setQueryTargetId(e.target.value)}>
-                    <option value="">Select who to ask…</option>
-                    {(() => {
-                      const seen = new Set();
-                      const candidates = [{ id: bom.createdBy, label: 'Creator' }];
-                      // Every level of the live approval chain, not just the
-                      // old fixed verifier/approver - an unassigned level
-                      // (open to any approver) has no single person to ask.
-                      for (const step of approvalRequest?.workflow?.steps || []) {
-                        if (step.approverUserId && approvalRequest && step.level <= approvalRequest.currentLevel) candidates.push({ id: step.approverUserId, label: getUserRole(step.approverUserId) || step.stepName });
-                      }
-                      return candidates
-                        .filter((c) => c.id && c.id !== currentUserId && !seen.has(c.id) && seen.add(c.id))
-                        .map((c) => <option key={c.id} value={c.id}>{getUserName(c.id)} ({c.label})</option>);
-                    })()}
-                  </select>
+                  {/* One-way by design: only an assigned approver can query
+                      the creator, never the reverse and never
+                      approver-to-approver - so there's nothing to choose. */}
+                  <div className="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-700">{getUserName(bom.createdBy)} (Creator)</div>
                 </div>
                 <div>
                   <label className="block text-sm text-gray-600 mb-1">Question</label>
