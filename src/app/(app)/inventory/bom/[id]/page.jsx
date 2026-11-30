@@ -689,15 +689,24 @@ export default function BomDetailPage() {
                       </div>
                     )}
                     {q.status === 'OPEN' && (
-                      <div className="mt-2 flex gap-2">
-                        <input
-                          className="flex-1 border rounded px-2 py-1 text-sm"
-                          placeholder="Type a reply..."
-                          value={resolveDrafts[q.id] || ''}
-                          onChange={(e) => setResolveDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                        />
-                        <button onClick={() => handleResolveQuery(q.id)} className="bg-blue-600 text-white px-3 py-1 rounded text-sm hover:bg-blue-700">Reply</button>
-                      </div>
+                      q.raisedToUserId === currentUserId ? (
+                        <div className="mt-2 flex gap-2">
+                          <input
+                            className="flex-1 border rounded px-2 py-1 text-sm"
+                            placeholder="Type a reply..."
+                            value={resolveDrafts[q.id] || ''}
+                            onChange={(e) => setResolveDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                          />
+                          <button onClick={() => handleResolveQuery(q.id)} className="bg-blue-600 text-white px-3 py-1 rounded text-sm hover:bg-blue-700">Reply</button>
+                        </div>
+                      ) : (
+                        // Only the person the query was raised to can resolve it
+                        // (backend-enforced too) - showing the reply box to
+                        // everyone else just invited a confusing permission
+                        // error on submit, same bug the Manpower module's
+                        // openQueriesForMe filter already avoids.
+                        <div className="mt-2 text-xs text-gray-400">Waiting on {raisedToName} to reply</div>
+                      )
                     )}
                   </div>
                 );
