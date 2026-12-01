@@ -121,7 +121,7 @@ const WIDGETS = [
     },
     details: [
       {
-        key: 'stock', label: 'Stock Balance', url: '/stock-ledger/balance?limit=5', link: '/inventory/stock',
+        key: 'stock', label: 'Stock Balance', url: '/stock-ledger/balance?limit=5', link: '/inventory/stock-hub',
         columns: [
           { key: 'itemCode', label: 'Item' },
           { key: 'availableQty', label: 'Available Qty' },
