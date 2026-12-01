@@ -310,7 +310,7 @@ Stock entry point — physical receipt of goods against domestic PO or Import PO
 
 - **Tables:** `grn_headers`, `grn_items`
 - **API:** `GET/POST/PUT /grn`, `POST /:id/submit`, `GET /stats`
-- **Frontend:** `/inventory/grn` (expandable rows with item breakdown)
+- **Frontend:** `/inventory/material-in` → "All GRNs" tab (list/search/stats + manual & Import GRN creation), plus "Gate Arrivals" tab for the gate-linked domestic flow. (Legacy standalone `/inventory/grn` page removed - consolidated here.)
 - **Types:** DOMESTIC (links to PO) | IMPORT (links to IPO + Landed Cost)
 - **Workflow:** DRAFT → IQC_PENDING → PARTIALLY_ACCEPTED / ACCEPTED / CLOSED
 - **Key rules:** Max 5% over-receipt tolerance | Price locked from PO | Landed cost per unit from M37
