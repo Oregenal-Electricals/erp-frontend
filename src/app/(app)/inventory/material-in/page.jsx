@@ -560,12 +560,15 @@ function ReceiveVerifyTab({ onSent, onSaved, onFlagged, onError }) {
   const fetchList = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await api('/grn?status=DRAFT&limit=50');
-      const list = listOf(d);
-      setGrns(list);
+      const list = listOf(await api('/grn?status=DRAFT&limit=50'));
+      // The list endpoint only returns _count.items (for the badge), not
+      // the item rows themselves - without this, every GRN here showed an
+      // empty table with no way to actually verify or send to IQC.
+      const full = await Promise.all(list.map(g => api(`/grn/${g.id}`).catch(() => g)));
+      setGrns(full);
       const q = {};
       const b = {};
-      list.forEach(g => (g.items || []).forEach(it => { q[it.id] = it.receivedQty; b[it.id] = it.batchNumber || ''; }));
+      full.forEach(g => (g.items || []).forEach(it => { q[it.id] = it.receivedQty; b[it.id] = it.batchNumber || ''; }));
       setQtys(q);
       setBatches(b);
     } catch (e) { onError(e); }
@@ -710,11 +713,20 @@ function IqcHandoverTab({ onDone, onReversed, onError }) {
     setLoading(true);
     try {
       const list = listOf(await api('/grn?status=IQC_PENDING&limit=50'));
-      setGrns(list);
-      const byGrn = {};
-      await Promise.all(list.map(async g => {
-        try { byGrn[g.id] = listOf(await api(`/iqc/grn/${g.id}`)); } catch { byGrn[g.id] = []; }
-      }));
+      // Same as Receive & Verify: the list endpoint has no item rows, and
+      // the handover modal below needs them (remainingPutAwayQty etc.) -
+      // fetch each GRN's full detail instead of using the list entry as-is.
+      const [full, byGrn] = await Promise.all([
+        Promise.all(list.map(g => api(`/grn/${g.id}`).catch(() => g))),
+        (async () => {
+          const map = {};
+          await Promise.all(list.map(async g => {
+            try { map[g.id] = listOf(await api(`/iqc/grn/${g.id}`)); } catch { map[g.id] = []; }
+          }));
+          return map;
+        })(),
+      ]);
+      setGrns(full);
       setIqcByGrn(byGrn);
     } catch (e) { onError(e); }
     setLoading(false);
