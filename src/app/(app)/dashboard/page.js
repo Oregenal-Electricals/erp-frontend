@@ -315,7 +315,7 @@ const WIDGETS = [
     },
     details: [
       {
-        key: 'adjust', label: 'Stock Adjustments', url: '/stock-adjustments?limit=5', link: '/inventory/stock-hub',
+        key: 'adjust', label: 'Stock Adjustments', url: '/stock-adjustments?limit=5', link: '/inventory/stock-movements',
         columns: [
           { key: 'id', label: 'Adjustment', render: (r) => r.id?.slice(0, 8) || '—' },
           { key: 'status', label: 'Status', render: (r) => <StatusPill value={r.status} /> },
