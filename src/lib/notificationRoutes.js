@@ -45,9 +45,9 @@ const REFERENCE_TYPE_ROUTES = {
   AP_BILL: () => '/finance/ap',
   AR_PAYMENT: () => '/finance/ar',
   AP_PAYMENT: () => '/finance/ap',
-  STOCK_ADJUSTMENT: () => '/inventory/adjustments',
-  STOCK_ISSUE: () => '/inventory/issues',
-  STOCK_TRANSFER: () => '/inventory/transfers',
+  STOCK_ADJUSTMENT: () => '/inventory/stock-movements',
+  STOCK_ISSUE: () => '/inventory/stock-movements',
+  STOCK_TRANSFER: () => '/inventory/stock-movements',
   REJECTED_STOCK: () => '/inventory/rejected',
   DELETE_REQUEST: () => '/settings/delete-approvals',
 };

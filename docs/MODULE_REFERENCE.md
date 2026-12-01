@@ -406,7 +406,7 @@ Issue materials from warehouse using FIFO or FEFO batch allocation.
 
 - **Tables:** `stock_issues`, `stock_issue_items`
 - **API:** `GET/POST /stock-issues`, `POST /:id/confirm`, `GET /fifo-plan`
-- **Frontend:** `/inventory/issues`
+- **Frontend:** `/inventory/stock-movements` (Issue tab) — the old standalone `/inventory/issues` page was removed; functionality is unchanged, just consolidated with Transfer and Adjustment into one page.
 - **FIFO:** Allocates oldest batch (by receivedDate) first
 - **FEFO:** Allocates soonest-expiring batch first
 - **Preview:** GET /fifo-plan shows allocation before committing
@@ -419,21 +419,7 @@ Move inventory between warehouses or between bins within the same warehouse.
 
 - **Tables:** `stock_transfers`, `stock_transfer_items`
 - **API:** `GET/POST /stock-transfers`, `POST /:id/confirm`, `/:id/cancel`
-- **Frontend:** `/inventory/transfers`
-- **Types:** INTER_WAREHOUSE (between warehouses) | INTRA_WAREHOUSE (bin-to-bin)
-- **Workflow:** DRAFT → CONFIRMED / CANCELLED
-- **On confirm:** Posts TRANSFER_OUT to source + TRANSFER_IN to destination in stock_ledger
-- **Bin update:** Updates currentQty and status on fromBin and toBin
-- **Batch tracking:** Updates batch warehouseId on transfer
-- **Number format:** TRF-2026-0001
-
-## Module 47 — Stock Transfer ✅
-
-Move inventory between warehouses or between bins within the same warehouse.
-
-- **Tables:** `stock_transfers`, `stock_transfer_items`
-- **API:** `GET/POST /stock-transfers`, `POST /:id/confirm`, `/:id/cancel`
-- **Frontend:** `/inventory/transfers`
+- **Frontend:** `/inventory/stock-movements` (Transfer tab) — the old standalone `/inventory/transfers` page was removed; functionality is unchanged, just consolidated with Issue and Adjustment into one page.
 - **Types:** INTER_WAREHOUSE (between warehouses) | INTRA_WAREHOUSE (bin-to-bin)
 - **Workflow:** DRAFT → CONFIRMED / CANCELLED
 - **On confirm:** Posts TRANSFER_OUT to source + TRANSFER_IN to destination in stock_ledger
@@ -447,7 +433,7 @@ Correct inventory discrepancies from physical counts, damage, theft, or opening 
 
 - **Tables:** `stock_adjustments`, `stock_adjustment_items`
 - **API:** `GET/POST /stock-adjustments`, `POST /:id/approve`, `/:id/cancel`
-- **Frontend:** `/inventory/adjustments`
+- **Frontend:** `/inventory/stock-movements` (Adjustment tab) — the old standalone `/inventory/adjustments` page was removed; functionality is unchanged, just consolidated with Issue and Transfer into one page.
 - **Types:** INCREASE, DECREASE, RECOUNT
 - **Reasons:** DAMAGE, EXPIRY, THEFT, FOUND, OPENING, AUDIT, OTHER
 - **Workflow:** DRAFT → APPROVED / CANCELLED
