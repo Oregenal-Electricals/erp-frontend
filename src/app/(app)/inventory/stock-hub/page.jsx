@@ -403,7 +403,7 @@ function RejectedTab() {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-400">Rejected material is never Available Stock or WO-issueable - kept physically and system-wise separate. To disposition it, use the Rejected tab in Material In.</p>
+      <p className="text-xs text-gray-400">Rejected material is never Available Stock or WO-issueable - kept physically and system-wise separate. To disposition it or manage Return to Vendor, use the Rejected Stock page.</p>
       {records.length === 0 && <div className="text-center py-12 text-gray-400 bg-white rounded-xl border">No rejected stock.</div>}
       {records.map(r => (
         <div key={r.id} className="bg-white rounded-xl border shadow-sm p-4 flex items-center justify-between">
@@ -414,7 +414,7 @@ function RejectedTab() {
           </div>
           <div className="flex items-center gap-3">
             <span className={`px-2 py-1 rounded-full text-xs ${r.status === 'QUARANTINED' ? 'bg-yellow-100 text-yellow-700' : r.status === 'CLOSED' ? 'bg-gray-100 text-gray-600' : 'bg-orange-100 text-orange-700'}`}>{r.status}</span>
-            {r.status !== 'CLOSED' && <Link href="/inventory/material-in" className="text-sm text-blue-600 hover:underline">Disposition →</Link>}
+            {r.status !== 'CLOSED' && <Link href="/inventory/rejected" className="text-sm text-blue-600 hover:underline">Disposition →</Link>}
           </div>
         </div>
       ))}

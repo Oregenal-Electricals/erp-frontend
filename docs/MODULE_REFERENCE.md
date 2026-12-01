@@ -346,7 +346,7 @@ Quarantine, disposition and RTV management for IQC-rejected goods.
 
 - **Tables:** `rejected_stock`, `rejected_stock_items`
 - **API:** `GET/POST /rejected-stock`, `POST /from-iqc/:iqcId`, `PUT /:id/items/:itemId/dispose`, `POST /:id/close`
-- **Frontend:** `/inventory/rejected`
+- **Frontend:** `/inventory/rejected` (Rejected Stock tab) — the RTV (Return to Vendor) module's own lifecycle (Purchase authorization → prepare → Gate-Out, API `/rtv/*`) now lives as the RTV tab on this same page, replacing the old standalone `/inventory/rtv-requests` page. The duplicate read-only "Rejected" summary tabs that used to live inside Material In and Stock Hub were reconciled here too: Material In's copy was removed (it was a strict subset of this page), Stock Hub's stays as a lightweight stock-status glance but its action link now points here.
 - **Workflow:** QUARANTINED → PARTIALLY_DISPOSITIONED → CLOSED
 - **Disposition options:** RTV (Return to Vendor), SCRAPPED, REWORK, ACCEPTED (Under Deviation)
 - **Auto-create:** One click to create quarantine record from approved IQC
@@ -362,18 +362,6 @@ Manage warehouse storage locations — zones, racks and bins.
 - **Bin statuses:** EMPTY, PARTIAL, FULL, RESERVED, BLOCKED
 - **Bulk create:** Create N bins at once with prefix (e.g. A-01-01 to A-01-10)
 - **Stats:** utilization %, empty/partial/full bin counts per warehouse
-
-## Module 44 — Stock Putaway ✅
-
-Assign accepted IQC stock to specific rack/bin locations within the warehouse.
-
-- **Tables:** `stock_putaway`, `stock_putaway_items`
-- **API:** `GET/POST /stock-putaway`, `PUT /:id/items`, `POST /:id/complete`
-- **Frontend:** `/inventory/putaway`
-- **Workflow:** IN_PROGRESS → COMPLETED
-- **On complete:** Updates bin currentQty and status (EMPTY→PARTIAL/FULL)
-- **Links:** GRN + IQC for full traceability
-- **Number format:** PUT-2026-0001
 
 ## Module 44 — Stock Putaway ✅
 

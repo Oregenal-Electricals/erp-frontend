@@ -1,6 +1,5 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
 import AppLayout from '@/components/layout/AppLayout';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
@@ -24,7 +23,7 @@ function formatAge(dateStr) {
 }
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN') : '—';
 
-const TABS = ['Gate Arrivals', 'All GRNs', 'Receive & Verify', 'IQC Handover', 'Put-Away', 'Discrepancies', 'Rejected', 'Hold'];
+const TABS = ['Gate Arrivals', 'All GRNs', 'Receive & Verify', 'IQC Handover', 'Put-Away', 'Discrepancies', 'Hold'];
 
 export default function MaterialInPage() {
   const [activeTab, setActiveTab] = useState('Gate Arrivals');
@@ -63,7 +62,6 @@ export default function MaterialInPage() {
         {activeTab === 'IQC Handover' && <IqcHandoverTab onDone={(msg) => notify(msg || 'Handed over to IQC')} onReversed={() => notify('GRN reversed')} onError={fail} />}
         {activeTab === 'Put-Away' && <PutAwayTab onDone={() => notify('Put-away completed - material is now Available Stock')} onError={fail} />}
         {activeTab === 'Discrepancies' && <DiscrepanciesTab warehouses={warehouses} onDone={() => notify('Saved')} onError={fail} />}
-        {activeTab === 'Rejected' && <RejectedTab onDone={() => notify('Rejected material placed and dispositioned')} onError={fail} />}
         {activeTab === 'Hold' && <HoldTab onDone={() => notify('Reinspection recorded')} onError={fail} />}
       </div>
     </AppLayout>
@@ -1255,83 +1253,7 @@ function ModalActions({ onCancel, onSave, saving, label, color }) {
   );
 }
 
-// ---------- TAB 6: Rejected ----------
-function RejectedTab({ onDone, onError }) {
-  const [records, setRecords] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [disposition, setDisposition] = useState({});
-  const [savingId, setSavingId] = useState(null);
-
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    try {
-      const list = listOf(await api('/rejected-stock?limit=50'));
-      setRecords(list.filter(r => r.status !== 'CLOSED'));
-    } catch (e) { onError(e); }
-    setLoading(false);
-  }, [onError]);
-  useEffect(() => { fetchList(); }, [fetchList]);
-
-  async function saveDisposition(rec, itemId) {
-    const value = disposition[itemId];
-    if (!value) { onError(new Error('Select a disposition')); return; }
-    setSavingId(itemId);
-    try {
-      await api(`/rejected-stock/${rec.id}/items/${itemId}/dispose`, { method: 'PUT', body: JSON.stringify({ disposition: value }) });
-      onDone();
-      await fetchList();
-    } catch (e) { onError(e); }
-    setSavingId(null);
-  }
-
-  if (loading) return <div className="text-center py-12 text-gray-400">Loading...</div>;
-
-  return (
-    <div className="space-y-3">
-      {records.length === 0 && <div className="text-center py-12 text-gray-400 bg-white rounded-xl border">No rejected stock pending disposition.</div>}
-      {records.map(rec => (
-        <div key={rec.id} className="bg-white rounded-xl border shadow-sm p-4">
-          <div className="flex items-center justify-between mb-3">
-            <span className="font-mono text-red-600 font-bold text-sm">{rec.rejectionNumber}</span>
-            <span className="text-xs text-gray-400">{rec.warehouse?.name}</span>
-          </div>
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-gray-500 text-xs uppercase"><tr>{['Item','Rejected Qty','Disposition','Status',''].map(h=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
-            <tbody className="divide-y">
-              {(rec.items || []).map(it => (
-                <tr key={it.id}>
-                  <td className="px-3 py-2 text-xs">{it.itemName}</td>
-                  <td className="px-3 py-2 text-xs font-bold text-red-600">{it.rejectedQty}</td>
-                  <td className="px-3 py-2">
-                    {it.disposition === 'PENDING' ? (
-                      <select className="border rounded px-2 py-1 text-xs" value={disposition[it.id] || ''} onChange={ev => setDisposition(prev => ({ ...prev, [it.id]: ev.target.value }))}>
-                        <option value="">Select...</option>
-                        <option value="RTV">Return to Vendor</option>
-                        <option value="SCRAPPED">Scrapped</option>
-                        <option value="REWORK">Rework</option>
-                        <option value="ACCEPTED">Accepted (override)</option>
-                      </select>
-                    ) : it.disposition === 'RTV' ? (
-                      <Link href={`/inventory/rtv-requests?rejectedStockItemId=${it.id}`} className="text-xs text-blue-600 hover:underline">RTV - Manage &rarr;</Link>
-                    ) : <span className="text-xs text-gray-500">{it.disposition}</span>}
-                  </td>
-                  <td className="px-3 py-2 text-xs">{it.disposition === 'PENDING' ? <span className="px-2 py-1 rounded-full bg-yellow-100 text-yellow-700 text-xs">Pending</span> : <span className="px-2 py-1 rounded-full bg-gray-100 text-gray-600 text-xs">Dispositioned</span>}</td>
-                  <td className="px-3 py-2">
-                    {it.disposition === 'PENDING' && (
-                      <button onClick={() => saveDisposition(rec, it.id)} disabled={savingId===it.id} className="px-3 py-1 bg-red-600 text-white rounded text-xs hover:bg-red-700 disabled:opacity-50">Save</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ---------- TAB 7: Hold (STORE-008) ----------
+// ---------- TAB 6: Hold (STORE-008) ----------
 function HoldTab({ onDone, onError }) {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
