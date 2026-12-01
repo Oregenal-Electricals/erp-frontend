@@ -322,7 +322,7 @@ const WIDGETS = [
         ],
       },
       {
-        key: 'rtv', label: 'RTV Pending', url: '/rtv/pending', link: '/inventory/rtv-requests',
+        key: 'rtv', label: 'RTV Pending', url: '/rtv/pending', link: '/inventory/rejected?tab=rtv',
         columns: [
           { key: 'id', label: 'RTV', render: (r) => r.rtvNumber || r.id?.slice(0, 8) || '—' },
           { key: 'status', label: 'Status', render: (r) => <StatusPill value={r.status} /> },
