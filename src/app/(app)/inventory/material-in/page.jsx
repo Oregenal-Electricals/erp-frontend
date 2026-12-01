@@ -121,10 +121,22 @@ function GateArrivalsTab({ warehouses, onDone, onError }) {
     if (!warehouseId) { onError(new Error('Select a warehouse')); return; }
     setSaving(true);
     try {
+      // Price must come from the PO, not be hardcoded - it feeds Stock
+      // Ledger/AP/Debit Notes valuation downstream even though this screen
+      // no longer displays it. Matched by itemCode since GateInwardItem
+      // doesn't carry a poItemId.
+      const effectivePoId = detail.poId || poId;
+      const priceByCode = {};
+      if (effectivePoId) {
+        try {
+          const po = await api(`/purchase-orders/${effectivePoId}`);
+          (po.items || []).forEach(pi => { priceByCode[pi.itemCode] = pi.unitPrice; });
+        } catch { /* fall through with no prices rather than block receiving */ }
+      }
       const items = (detail.items || []).map(it => ({
         itemCode: it.itemCode, itemName: it.itemName, uom: it.uom,
         orderedQty: it.quantity, previouslyReceived: 0,
-        receivedQty: Number(itemQtys[it.id] ?? it.quantity), unitPrice: 0,
+        receivedQty: Number(itemQtys[it.id] ?? it.quantity), unitPrice: priceByCode[it.itemCode] || 0,
       }));
       await api('/grn', { method: 'POST', body: JSON.stringify({
         grnType: 'DOMESTIC', gateInwardEntryId: detail.id, warehouseId,
@@ -208,7 +220,6 @@ const GRN_STATUS_COLORS = {
   CLOSED: 'bg-blue-100 text-blue-700',
 };
 const GRN_TYPE_COLORS = { DOMESTIC: 'bg-purple-100 text-purple-700', IMPORT: 'bg-blue-100 text-blue-700' };
-const fmtInr = n => n ? `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '₹0';
 const EMPTY_GRN_FORM = { grnType: 'DOMESTIC', poId: '', ipoId: '', gateInwardEntryId: '', landedCostId: '', warehouseId: '', vehicleNumber: '', dcNumber: '', invoiceNumber: '', invoiceDate: '', remarks: '' };
 
 function AllGrnsTab({ warehouses, onDone, onError }) {
@@ -338,19 +349,16 @@ function AllGrnsTab({ warehouses, onDone, onError }) {
     setSaving(false);
   }
 
-  const totalGrnValue = items.reduce((s, i) => s + (parseFloat(i.receivedQty) * parseFloat(i.unitPrice) || 0), 0);
-
   if (loading) return <div className="text-center py-12 text-gray-400">Loading...</div>;
 
   return (
     <div className="space-y-4">
       {stats && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-3 gap-4">
           {[
             { label: 'Total GRNs', value: stats.total, color: 'bg-gray-50' },
             { label: 'IQC Pending', value: stats.iqcPending, color: 'bg-yellow-50' },
             { label: 'Accepted', value: stats.accepted, color: 'bg-green-50' },
-            { label: 'Total Value', value: fmtInr(stats.totalValue), color: 'bg-blue-50' },
           ].map(s => (
             <div key={s.label} className={`${s.color} rounded-lg p-4 text-center`}>
               <div className="text-xl font-bold text-gray-800">{s.value}</div>
@@ -408,7 +416,7 @@ function AllGrnsTab({ warehouses, onDone, onError }) {
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
-                    <thead className="bg-white text-gray-500 uppercase"><tr>{['Item Code', 'Item Name', 'UOM', 'Ordered', 'Received', 'Accepted', 'Rejected', 'Unit Price', 'LC/Unit', 'Total Value'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
+                    <thead className="bg-white text-gray-500 uppercase"><tr>{['Item Code', 'Item Name', 'UOM', 'Ordered', 'Received', 'Accepted', 'Rejected'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
                     <tbody className="divide-y divide-gray-100">
                       {(grnDetails[grn.id]?.items || []).map(item => (
                         <tr key={item.id} className="bg-white">
@@ -419,9 +427,6 @@ function AllGrnsTab({ warehouses, onDone, onError }) {
                           <td className="px-3 py-2 font-medium">{item.receivedQty}</td>
                           <td className="px-3 py-2 text-green-600">{item.acceptedQty}</td>
                           <td className="px-3 py-2 text-red-500">{item.rejectedQty}</td>
-                          <td className="px-3 py-2">{fmtInr(item.unitPrice)}</td>
-                          <td className="px-3 py-2 text-orange-600">{item.landedCostPerUnit ? fmtInr(item.landedCostPerUnit) : '—'}</td>
-                          <td className="px-3 py-2 font-bold">{fmtInr(item.totalValue)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -505,11 +510,10 @@ function AllGrnsTab({ warehouses, onDone, onError }) {
                 <div>
                   <div className="flex justify-between items-center mb-2">
                     <h3 className="font-semibold text-gray-700">Items to Receive</h3>
-                    <span className="text-sm text-gray-500">Total: <strong>{fmtInr(totalGrnValue)}</strong></span>
                   </div>
                   <div className="overflow-x-auto border rounded-lg">
                     <table className="w-full text-xs">
-                      <thead className="bg-gray-50 text-gray-500 uppercase"><tr>{['Sr. No', 'Item Code', 'Item Name', 'UOM', 'Ordered', 'Received Qty', 'Unit Price', 'LC/Unit', 'Total'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
+                      <thead className="bg-gray-50 text-gray-500 uppercase"><tr>{['Sr. No', 'Item Code', 'Item Name', 'UOM', 'Ordered', 'Received Qty'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
                       <tbody className="divide-y divide-gray-100">
                         {items.map((item, idx) => (
                           <tr key={idx}>
@@ -522,9 +526,6 @@ function AllGrnsTab({ warehouses, onDone, onError }) {
                               <input type="number" className="w-20 border rounded px-2 py-1 text-xs" value={item.receivedQty}
                                 onChange={e => { const v = parseFloat(e.target.value) || 0; setItems(prev => prev.map((it, i) => (i === idx ? { ...it, receivedQty: v } : it))); }} />
                             </td>
-                            <td className="px-3 py-2">{fmtInr(item.unitPrice)}</td>
-                            <td className="px-3 py-2 text-orange-600">{item.landedCostPerUnit ? fmtInr(item.landedCostPerUnit) : '—'}</td>
-                            <td className="px-3 py-2 font-bold">{fmtInr(item.receivedQty * item.unitPrice)}</td>
                           </tr>
                         ))}
                       </tbody>
