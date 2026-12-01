@@ -16,7 +16,7 @@ const QUICK_LINKS = [
   { href: '/inventory/material-in', label: 'Material In', desc: 'Gate arrivals through Put-Away' },
   { href: '/inventory/stock-hub', label: 'Stock', desc: 'Available, pending, rejected, locations' },
   { href: '/inventory/wo-material-issue', label: 'WO Material Issue', desc: 'Issue material to a Work Order' },
-  { href: '/inventory/material-issue-overrides', label: 'Material Issue Overrides', desc: 'Management approval queue' },
+  { href: '/inventory/approvals', label: 'Approvals', desc: 'Material issue overrides & additional material requests' },
 ];
 
 const TXN_LABELS = {
@@ -26,7 +26,7 @@ const TXN_LABELS = {
 };
 
 export default function InventoryLandingPage() {
-  const [stats, setStats] = useState({ pendingArrivals: null, pendingPutaway: null, pendingOverrides: null });
+  const [stats, setStats] = useState({ pendingArrivals: null, pendingPutaway: null, pendingApprovals: null });
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const [balances, setBalances] = useState([]);
@@ -38,9 +38,12 @@ export default function InventoryLandingPage() {
     Promise.all([
       api('/gate-inward?status=SENT_TO_STORES&limit=200').then(d => listOf(d).length).catch(() => null),
       api('/stock-putaway/pending-iqcs').then(d => d.length).catch(() => null),
-      api('/production/material-issue-overrides/pending').then(d => d.length).catch(() => null),
-    ]).then(([pendingArrivals, pendingPutaway, pendingOverrides]) => {
-      setStats({ pendingArrivals, pendingPutaway, pendingOverrides });
+      Promise.all([
+        api('/production/material-issue-overrides/pending').then(d => d.length).catch(() => 0),
+        api('/production/additional-material-requests/pending').then(d => d.length).catch(() => 0),
+      ]).then(([overrides, additional]) => overrides + additional).catch(() => null),
+    ]).then(([pendingArrivals, pendingPutaway, pendingApprovals]) => {
+      setStats({ pendingArrivals, pendingPutaway, pendingApprovals });
     });
   }, []);
 
@@ -128,8 +131,8 @@ export default function InventoryLandingPage() {
             <div className="text-xs text-gray-500 mt-1">Pending Put-Away</div>
           </div>
           <div className="bg-white rounded-xl border p-4 text-center">
-            <div className="text-2xl font-bold text-gray-900">{stats.pendingOverrides ?? '-'}</div>
-            <div className="text-xs text-gray-500 mt-1">Pending Overrides</div>
+            <div className="text-2xl font-bold text-gray-900">{stats.pendingApprovals ?? '-'}</div>
+            <div className="text-xs text-gray-500 mt-1">Pending Approvals</div>
           </div>
         </div>
 
