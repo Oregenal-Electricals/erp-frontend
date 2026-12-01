@@ -24,7 +24,7 @@ function formatAge(dateStr) {
 }
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN') : '—';
 
-const TABS = ['Gate Arrivals', 'Receive & Verify', 'IQC Handover', 'Put-Away', 'Discrepancies', 'Rejected', 'Hold'];
+const TABS = ['Gate Arrivals', 'All GRNs', 'Receive & Verify', 'IQC Handover', 'Put-Away', 'Discrepancies', 'Rejected', 'Hold'];
 
 export default function MaterialInPage() {
   const [activeTab, setActiveTab] = useState('Gate Arrivals');
@@ -58,6 +58,7 @@ export default function MaterialInPage() {
         </div>
 
         {activeTab === 'Gate Arrivals' && <GateArrivalsTab warehouses={warehouses} onDone={() => { notify('Material received - now verify quantities in the next tab'); setActiveTab('Receive & Verify'); }} onError={fail} />}
+        {activeTab === 'All GRNs' && <AllGrnsTab warehouses={warehouses} onDone={() => notify('GRN created - verify quantities in Receive & Verify')} onError={fail} />}
         {activeTab === 'Receive & Verify' && <ReceiveVerifyTab onSent={() => { notify('Sent to IQC'); setActiveTab('IQC Handover'); }} onSaved={() => notify('Verification saved')} onFlagged={() => notify('Discrepancy raised - see the Discrepancies tab')} onError={fail} />}
         {activeTab === 'IQC Handover' && <IqcHandoverTab onDone={(msg) => notify(msg || 'Handed over to IQC')} onReversed={() => notify('GRN reversed')} onError={fail} />}
         {activeTab === 'Put-Away' && <PutAwayTab onDone={() => notify('Put-away completed - material is now Available Stock')} onError={fail} />}
@@ -84,8 +85,20 @@ function GateArrivalsTab({ warehouses, onDone, onError }) {
 
   const fetchList = useCallback(async () => {
     setLoading(true);
-    try { setEntries(listOf(await api('/gate-inward?status=SENT_TO_STORES&limit=50'))); }
-    catch (e) { onError(e); }
+    try {
+      // STORE-009: Gate can walk an entry all the way to VERIFIED or even
+      // COMPLETED (via /gate/inward/[id]) without ever routing through this
+      // page, so this must not filter to SENT_TO_STORES alone - that left
+      // VERIFIED/COMPLETED entries (e.g. GIN completed from Gate Management)
+      // permanently invisible here with no way to start a GRN on them.
+      // A gate entry can only ever be received into one GRN (enforced
+      // server-side in grn.service.ts), so entries already covered by an
+      // existing GRN are excluded here too rather than offering a "Receive"
+      // action that would just fail.
+      const [ginRes, grnRes] = await Promise.all([api('/gate-inward?limit=100'), api('/grn?limit=200')]);
+      const alreadyCoveredGinIds = new Set(listOf(grnRes).map(g => g.gateInwardEntryId).filter(Boolean));
+      setEntries(listOf(ginRes).filter(g => ['VERIFIED', 'SENT_TO_STORES', 'COMPLETED'].includes(g.status) && !alreadyCoveredGinIds.has(g.id)));
+    } catch (e) { onError(e); }
     setLoading(false);
   }, [onError]);
   useEffect(() => { fetchList(); }, [fetchList]);
@@ -177,6 +190,356 @@ function GateArrivalsTab({ warehouses, onDone, onError }) {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+// ---------- TAB: All GRNs (history/search/stats + manual & Import GRN creation) ----------
+// Consolidates what used to be the separate /inventory/grn page: a GRN can
+// also be created for an IMPORT purchase order (with landed cost), or
+// manually for a DOMESTIC PO with no Gate Inward entry at all - neither path
+// exists anywhere in the Gate Arrivals / Receive & Verify tabs above, which
+// only cover the gate-linked domestic flow.
+const GRN_STATUS_COLORS = {
+  DRAFT: 'bg-gray-100 text-gray-600',
+  IQC_PENDING: 'bg-yellow-100 text-yellow-700',
+  PARTIALLY_ACCEPTED: 'bg-orange-100 text-orange-700',
+  ACCEPTED: 'bg-green-100 text-green-700',
+  CLOSED: 'bg-blue-100 text-blue-700',
+};
+const GRN_TYPE_COLORS = { DOMESTIC: 'bg-purple-100 text-purple-700', IMPORT: 'bg-blue-100 text-blue-700' };
+const fmtInr = n => n ? `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '₹0';
+const EMPTY_GRN_FORM = { grnType: 'DOMESTIC', poId: '', ipoId: '', gateInwardEntryId: '', landedCostId: '', warehouseId: '', vehicleNumber: '', dcNumber: '', invoiceNumber: '', invoiceDate: '', remarks: '' };
+
+function AllGrnsTab({ warehouses, onDone, onError }) {
+  const [grns, setGrns] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [pos, setPos] = useState([]);
+  const [ipos, setIpos] = useState([]);
+  const [gateEntries, setGateEntries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [grnType, setGrnType] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [showModal, setShowModal] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const [grnDetails, setGrnDetails] = useState({});
+  const [form, setForm] = useState(EMPTY_GRN_FORM);
+  const [items, setItems] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
+
+  const fetchAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ page, limit: 20 });
+      if (search) params.set('search', search);
+      if (status) params.set('status', status);
+      if (grnType) params.set('grnType', grnType);
+      const [grnRes, statsRes, poRes, ipoRes, ginRes] = await Promise.all([
+        api(`/grn?${params}`),
+        api('/grn/stats').catch(() => null),
+        api('/purchase-orders?limit=200').catch(() => []),
+        api('/import-orders?limit=100').catch(() => []),
+        api('/gate-inward?limit=100').catch(() => []),
+      ]);
+      const grnList = listOf(grnRes);
+      setGrns(grnList);
+      setTotalPages(grnRes?.totalPages || 1);
+      setTotal(grnRes?.total ?? grnList.length);
+      if (statsRes) setStats(statsRes);
+      setPos(listOf(poRes));
+      setIpos(listOf(ipoRes).filter(i => ['CUSTOMS_CLEARED', 'SHIPPED'].includes(i.status)));
+      const alreadyCoveredGinIds = new Set(grnList.map(g => g.gateInwardEntryId).filter(Boolean));
+      setGateEntries(listOf(ginRes).filter(g => ['VERIFIED', 'SENT_TO_STORES', 'COMPLETED'].includes(g.status) && !alreadyCoveredGinIds.has(g.id)));
+    } catch (e) { onError(e); }
+    setLoading(false);
+  }, [page, search, status, grnType, onError]);
+  useEffect(() => { fetchAll(); }, [fetchAll]);
+
+  async function toggleExpand(grn) {
+    const willOpen = expandedId !== grn.id;
+    setExpandedId(willOpen ? grn.id : null);
+    if (willOpen && !grnDetails[grn.id]) {
+      try {
+        const full = await api(`/grn/${grn.id}`);
+        setGrnDetails(prev => ({ ...prev, [grn.id]: full }));
+      } catch (e) { onError(e); }
+    }
+  }
+
+  async function handleSourceSelect(type, id) {
+    if (!id) { setItems([]); return; }
+    setForm(f => ({ ...f, [type === 'IMPORT' ? 'ipoId' : 'poId']: id }));
+    try {
+      if (type === 'IMPORT') {
+        const [ipo, lcs] = await Promise.all([api(`/import-orders/${id}`), api(`/landed-costs/ipo/${id}`).catch(() => [])]);
+        const lcItems = {};
+        const lc = (lcs || [])[0];
+        if (lc) { setForm(f => ({ ...f, landedCostId: lc.id })); lc.items?.forEach(i => { lcItems[i.ipoItemId] = i.landedCostPerUnit; }); }
+        setItems((ipo.items || []).map(item => ({
+          ipoItemId: item.id, itemCode: item.itemCode, itemName: item.itemName, uom: item.uom,
+          orderedQty: item.orderedQty, previouslyReceived: 0, receivedQty: item.orderedQty,
+          unitPrice: item.unitPriceInr || item.unitPriceForeign, landedCostPerUnit: lcItems[item.id] || 0,
+        })));
+      } else {
+        const po = await api(`/purchase-orders/${id}`);
+        setItems((po.items || []).map(item => ({
+          poItemId: item.id, itemCode: item.itemCode, itemName: item.itemName, uom: item.uom,
+          orderedQty: item.orderedQty, previouslyReceived: 0, receivedQty: item.orderedQty,
+          unitPrice: item.unitPrice, landedCostPerUnit: 0,
+        })));
+      }
+    } catch (e) { onError(e); }
+  }
+
+  async function handleGinSelect(ginId) {
+    if (!ginId) { setForm(f => ({ ...f, gateInwardEntryId: '' })); setItems([]); return; }
+    try {
+      const gin = await api(`/gate-inward/${ginId}`);
+      setForm(f => ({ ...f, gateInwardEntryId: ginId, invoiceNumber: gin.invoiceNumber || f.invoiceNumber, invoiceDate: gin.invoiceDate ? gin.invoiceDate.split('T')[0] : f.invoiceDate }));
+      if (gin.poId) {
+        await handleSourceSelect('DOMESTIC', gin.poId);
+        if (Array.isArray(gin.items) && gin.items.length > 0) {
+          const ginQtyByCode = {};
+          gin.items.forEach(gi => { ginQtyByCode[gi.itemCode] = gi.quantity; });
+          setItems(prev => prev.map(it => (ginQtyByCode[it.itemCode] != null ? { ...it, receivedQty: ginQtyByCode[it.itemCode] } : it)));
+        }
+      }
+    } catch (e) { onError(e); }
+  }
+
+  function openNewGrn() {
+    setForm(EMPTY_GRN_FORM);
+    setItems([]); setModalError('');
+    setShowModal(true);
+  }
+
+  async function handleCreate() {
+    setModalError('');
+    if (!form.warehouseId) { setModalError('Select a Warehouse'); return; }
+    if (form.grnType === 'IMPORT' && !form.ipoId) { setModalError('Select an Import PO'); return; }
+    if (form.grnType !== 'IMPORT' && !form.poId) { setModalError('Select a Purchase Order'); return; }
+    if (items.length === 0) { setModalError('Add at least one item to receive'); return; }
+    if (items.some(i => !i.receivedQty || i.receivedQty <= 0)) { setModalError('Every item needs a Received Qty greater than 0'); return; }
+    setSaving(true);
+    try {
+      const body = { ...form, items: items.map(({ totalValue, ...i }) => ({ ...i })) };
+      ['poId', 'ipoId', 'gateInwardEntryId', 'landedCostId', 'vehicleNumber', 'dcNumber', 'invoiceNumber', 'remarks'].forEach(k => { if (!body[k]) delete body[k]; });
+      if (body.invoiceDate) body.invoiceDate = new Date(body.invoiceDate).toISOString(); else delete body.invoiceDate;
+      await api('/grn', { method: 'POST', body: JSON.stringify(body) });
+      setShowModal(false);
+      onDone();
+      await fetchAll();
+    } catch (e) { setModalError(e.message || 'Failed'); }
+    setSaving(false);
+  }
+
+  const totalGrnValue = items.reduce((s, i) => s + (parseFloat(i.receivedQty) * parseFloat(i.unitPrice) || 0), 0);
+
+  if (loading) return <div className="text-center py-12 text-gray-400">Loading...</div>;
+
+  return (
+    <div className="space-y-4">
+      {stats && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { label: 'Total GRNs', value: stats.total, color: 'bg-gray-50' },
+            { label: 'IQC Pending', value: stats.iqcPending, color: 'bg-yellow-50' },
+            { label: 'Accepted', value: stats.accepted, color: 'bg-green-50' },
+            { label: 'Total Value', value: fmtInr(stats.totalValue), color: 'bg-blue-50' },
+          ].map(s => (
+            <div key={s.label} className={`${s.color} rounded-lg p-4 text-center`}>
+              <div className="text-xl font-bold text-gray-800">{s.value}</div>
+              <div className="text-xs text-gray-500 mt-1">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex justify-between items-center">
+        <p className="text-xs text-gray-400">Import GRNs and GRNs with no Gate Inward entry are created here.</p>
+        <button onClick={openNewGrn} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">+ New GRN</button>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+        <div className="p-4 border-b flex gap-3 flex-wrap">
+          <input className="border rounded-lg px-3 py-2 text-sm flex-1 min-w-48" placeholder="Search GRN number, invoice, DC..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
+          <select className="border rounded-lg px-3 py-2 text-sm" value={grnType} onChange={e => { setGrnType(e.target.value); setPage(1); }}>
+            <option value="">All Types</option>
+            <option value="DOMESTIC">Domestic</option>
+            <option value="IMPORT">Import</option>
+          </select>
+          <select className="border rounded-lg px-3 py-2 text-sm" value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">All Status</option>
+            {Object.keys(GRN_STATUS_COLORS).map(s => <option key={s}>{s}</option>)}
+          </select>
+          <span className="text-sm text-gray-500 self-center">{total} GRNs</span>
+        </div>
+
+        {grns.length === 0 ? (
+          <div className="text-center py-10 text-gray-400">No GRNs found</div>
+        ) : grns.map(grn => (
+          <div key={grn.id} className="border-b last:border-b-0">
+            <div className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50 flex-wrap gap-2" onClick={() => toggleExpand(grn)}>
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="font-mono font-bold text-blue-600 text-sm">{grn.grnNumber}</span>
+                <span className={`px-2 py-1 rounded-full text-xs font-bold ${GRN_TYPE_COLORS[grn.grnType]}`}>{grn.grnType}</span>
+                <span className="text-gray-600 text-xs">{grn.po?.vendor?.name || grn.ipo?.vendor?.name}</span>
+                <span className="font-mono text-xs text-gray-400">{grn.po?.poNumber || grn.ipo?.ipoNumber}</span>
+                <span className="text-xs text-gray-400">{grn.warehouse?.name}</span>
+                <span className={`px-2 py-1 rounded-full text-xs font-medium ${GRN_STATUS_COLORS[grn.status]}`}>{grn.status?.replace(/_/g, ' ')}</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-gray-400">{grn._count?.items} items · {new Date(grn.receivedDate || grn.createdAt).toLocaleDateString()}</span>
+                <span className="text-gray-400 text-xs">{expandedId === grn.id ? '▲' : '▼'}</span>
+              </div>
+            </div>
+            {expandedId === grn.id && (
+              <div className="px-4 pb-4 bg-gray-50 border-t">
+                <div className="grid grid-cols-4 gap-3 py-3 text-xs text-gray-600 mb-3">
+                  {grn.dcNumber && <div><span className="font-medium">DC:</span> {grn.dcNumber}</div>}
+                  {grn.invoiceNumber && <div><span className="font-medium">Invoice:</span> {grn.invoiceNumber}</div>}
+                  {grn.vehicleNumber && <div><span className="font-medium">Vehicle:</span> {grn.vehicleNumber}</div>}
+                  <div><span className="font-medium">Received:</span> {new Date(grn.receivedDate || grn.createdAt).toLocaleDateString()}</div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-white text-gray-500 uppercase"><tr>{['Item Code', 'Item Name', 'UOM', 'Ordered', 'Received', 'Accepted', 'Rejected', 'Unit Price', 'LC/Unit', 'Total Value'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {(grnDetails[grn.id]?.items || []).map(item => (
+                        <tr key={item.id} className="bg-white">
+                          <td className="px-3 py-2 font-mono text-blue-600">{item.itemCode}</td>
+                          <td className="px-3 py-2">{item.itemName}</td>
+                          <td className="px-3 py-2 text-gray-500">{item.uom}</td>
+                          <td className="px-3 py-2">{item.orderedQty}</td>
+                          <td className="px-3 py-2 font-medium">{item.receivedQty}</td>
+                          <td className="px-3 py-2 text-green-600">{item.acceptedQty}</td>
+                          <td className="px-3 py-2 text-red-500">{item.rejectedQty}</td>
+                          <td className="px-3 py-2">{fmtInr(item.unitPrice)}</td>
+                          <td className="px-3 py-2 text-orange-600">{item.landedCostPerUnit ? fmtInr(item.landedCostPerUnit) : '—'}</td>
+                          <td className="px-3 py-2 font-bold">{fmtInr(item.totalValue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+
+        {totalPages > 1 && (
+          <div className="p-4 border-t flex justify-center gap-2">
+            <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="px-3 py-1 rounded border text-sm disabled:opacity-40">Prev</button>
+            <span className="px-3 py-1 text-sm">{page} of {totalPages}</span>
+            <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="px-3 py-1 rounded border text-sm disabled:opacity-40">Next</button>
+          </div>
+        )}
+      </div>
+
+      {showModal && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl max-h-screen overflow-y-auto">
+            <div className="p-6 border-b flex justify-between sticky top-0 bg-white z-10">
+              <h2 className="text-lg font-bold">New Goods Receipt Note</h2>
+              <button onClick={() => setShowModal(false)} className="text-gray-400 text-xl">✕</button>
+            </div>
+            <div className="p-6 space-y-4">
+              {modalError && <div className="bg-red-50 text-red-600 px-3 py-2 rounded text-sm">{modalError}</div>}
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">GRN Type *</label>
+                  <select className="w-full border rounded-lg px-3 py-2 text-sm" value={form.grnType} onChange={e => { setForm(f => ({ ...f, grnType: e.target.value, poId: '', ipoId: '', landedCostId: '', gateInwardEntryId: '' })); setItems([]); }}>
+                    <option value="DOMESTIC">Domestic</option>
+                    <option value="IMPORT">Import</option>
+                  </select>
+                </div>
+                {form.grnType === 'DOMESTIC' && (
+                  <div className="col-span-2">
+                    <label className="block text-sm text-gray-600 mb-1">Gate Inward Entry (optional - auto-fills PO/invoice below)</label>
+                    <select className="w-full border rounded-lg px-3 py-2 text-sm" value={form.gateInwardEntryId} onChange={e => handleGinSelect(e.target.value)}>
+                      <option value="">— No gate entry (enter manually) —</option>
+                      {gateEntries.map(g => <option key={g.id} value={g.id}>{g.ginNumber} — {g.supplierName} {g.poNumber ? `(${g.poNumber})` : ''}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">{form.grnType === 'IMPORT' ? 'Import PO' : 'Purchase Order'} *</label>
+                  {form.gateInwardEntryId ? (
+                    <input className="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-600" disabled
+                      value={(() => { const p = pos.find(p => p.id === form.poId); return p ? `${p.poNumber} — ${p.vendor?.name}` : 'Loading...'; })()}
+                      title="Locked to the PO linked via the selected Gate Inward Entry" />
+                  ) : (
+                    <select className="w-full border rounded-lg px-3 py-2 text-sm" value={form.grnType === 'IMPORT' ? form.ipoId : form.poId} onChange={e => handleSourceSelect(form.grnType, e.target.value)}>
+                      <option value="">— Select —</option>
+                      {form.grnType === 'IMPORT' ? ipos.map(i => <option key={i.id} value={i.id}>{i.ipoNumber} — {i.vendor?.name}</option>) : pos.map(p => <option key={p.id} value={p.id}>{p.poNumber} — {p.vendor?.name}</option>)}
+                    </select>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Warehouse *</label>
+                  <select className="w-full border rounded-lg px-3 py-2 text-sm" value={form.warehouseId} onChange={e => setForm(f => ({ ...f, warehouseId: e.target.value }))}>
+                    <option value="">— Select Warehouse —</option>
+                    {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Vehicle Number</label>
+                  <input className="w-full border rounded-lg px-3 py-2 text-sm" value={form.vehicleNumber} onChange={e => setForm(f => ({ ...f, vehicleNumber: e.target.value }))} />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">DC Number</label>
+                  <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" value={form.dcNumber} onChange={e => setForm(f => ({ ...f, dcNumber: e.target.value }))} />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Invoice Number</label>
+                  <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" value={form.invoiceNumber} onChange={e => setForm(f => ({ ...f, invoiceNumber: e.target.value }))} />
+                </div>
+              </div>
+
+              {items.length > 0 && (
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <h3 className="font-semibold text-gray-700">Items to Receive</h3>
+                    <span className="text-sm text-gray-500">Total: <strong>{fmtInr(totalGrnValue)}</strong></span>
+                  </div>
+                  <div className="overflow-x-auto border rounded-lg">
+                    <table className="w-full text-xs">
+                      <thead className="bg-gray-50 text-gray-500 uppercase"><tr>{['Sr. No', 'Item Code', 'Item Name', 'UOM', 'Ordered', 'Received Qty', 'Unit Price', 'LC/Unit', 'Total'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {items.map((item, idx) => (
+                          <tr key={idx}>
+                            <td className="px-3 py-2 text-gray-500">{idx + 1}</td>
+                            <td className="px-3 py-2 font-mono text-blue-600">{item.itemCode}</td>
+                            <td className="px-3 py-2">{item.itemName}</td>
+                            <td className="px-3 py-2 text-gray-500">{item.uom}</td>
+                            <td className="px-3 py-2">{item.orderedQty}</td>
+                            <td className="px-3 py-2">
+                              <input type="number" className="w-20 border rounded px-2 py-1 text-xs" value={item.receivedQty}
+                                onChange={e => { const v = parseFloat(e.target.value) || 0; setItems(prev => prev.map((it, i) => (i === idx ? { ...it, receivedQty: v } : it))); }} />
+                            </td>
+                            <td className="px-3 py-2">{fmtInr(item.unitPrice)}</td>
+                            <td className="px-3 py-2 text-orange-600">{item.landedCostPerUnit ? fmtInr(item.landedCostPerUnit) : '—'}</td>
+                            <td className="px-3 py-2 font-bold">{fmtInr(item.receivedQty * item.unitPrice)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="p-6 border-t flex justify-end gap-3 sticky bottom-0 bg-white">
+              <button onClick={() => setShowModal(false)} className="px-4 py-2 border rounded-lg text-sm text-gray-600">Cancel</button>
+              <button onClick={handleCreate} disabled={saving || items.length === 0} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50">{saving ? 'Creating...' : 'Create GRN'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
