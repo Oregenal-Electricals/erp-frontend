@@ -334,7 +334,7 @@ Real-time inventory tracking — every movement recorded, balance maintained per
 
 - **Tables:** `stock_ledger`, `stock_balance`
 - **API:** `GET /stock-ledger`, `GET /stock-ledger/balance`, `POST /stock-ledger/receive/:iqcId`, `POST /stock-ledger/adjust`, `GET /stock-ledger/item/:code`
-- **Frontend:** `/inventory/stock` (Balance tab + Movement Ledger tab)
+- **Frontend:** `/inventory/stock-hub` (Available tab = Balance, Ledger tab = Movement Ledger) — the old standalone `/inventory/stock` page was removed, its Ledger tab and the IQC-approved-but-unposted safety-net banner were ported into Stock Hub.
 - **Transaction types:** IQC_ACCEPT, IQC_REJECT, ISSUE, TRANSFER_IN, TRANSFER_OUT, ADJUSTMENT
 - **Weighted avg cost:** Auto-calculated on each receipt
 - **No negative stock:** Enforced at postTransaction level

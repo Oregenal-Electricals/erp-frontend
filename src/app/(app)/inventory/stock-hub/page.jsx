@@ -21,7 +21,58 @@ function formatAge(dateStr) {
   return `${Math.floor(hours / 24)}d`;
 }
 
-const TABS = ['Available', 'Put-Away Pending', 'QC Pending', 'Hold', 'Rejected', 'Location View', 'Material View', 'Stock Count'];
+const TABS = ['Available', 'Ledger', 'Put-Away Pending', 'QC Pending', 'Hold', 'Rejected', 'Location View', 'Material View', 'Stock Count'];
+
+// Safety net, not a normal step: IQC approval auto-credits stock
+// (IqcService.approve() -> StockLedgerService.receiveFromIqc()), so this
+// list is normally empty. It only ever shows an IQC that got approved but,
+// for some reason, never actually got its stock-ledger entry posted -
+// without this, that gap would be invisible and the material would sit
+// "approved" yet absent from Available stock with no way to recover from
+// the UI. Ported from the old standalone /inventory/stock page.
+function PendingReceiveBanner() {
+  const [approvedIqcs, setApprovedIqcs] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const refresh = useCallback(() => {
+    api('/stock-ledger/pending-receive').then(d => setApprovedIqcs(listOf(d))).catch(() => {});
+  }, []);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  async function handleReceive(iqcId) {
+    setSaving(true); setMsg('');
+    try {
+      const res = await fetch(`${API}/stock-ledger/receive/${iqcId}`, { method: 'POST', headers: { Authorization: `Bearer ${getToken()}` } });
+      const data = await res.json();
+      if (res.ok) { setMsg(data.message || 'Received'); refresh(); }
+      else setMsg(data.message || 'Failed');
+    } catch { setMsg('Failed'); }
+    setSaving(false);
+  }
+
+  if (approvedIqcs.length === 0) return null;
+  return (
+    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+      <div className="text-sm font-semibold text-yellow-800 mb-3">⚠️ {approvedIqcs.length} IQC-approved {approvedIqcs.length === 1 ? 'batch' : 'batches'} never posted to stock — needs manual receive</div>
+      {msg && <div className="text-xs text-green-700 mb-2">{msg}</div>}
+      <div className="space-y-2">
+        {approvedIqcs.map(iqc => (
+          <div key={iqc.id} className="flex items-center justify-between bg-white rounded p-3 border">
+            <div>
+              <span className="font-mono text-sm font-bold text-blue-600">{iqc.iqcNumber}</span>
+              <span className="ml-3 text-xs text-gray-500">GRN: {iqc.grn?.grnNumber} · {iqc.grn?.warehouse?.name}</span>
+              <span className="ml-3 text-xs text-gray-400">{iqc._count?.items} items</span>
+            </div>
+            <button onClick={() => handleReceive(iqc.id)} disabled={saving} className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50">
+              {saving ? 'Receiving...' : 'Receive Stock'}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function StockPage() {
   const [activeTab, setActiveTab] = useState('Available');
@@ -36,6 +87,8 @@ export default function StockPage() {
           <p className="text-gray-500 text-sm mt-1">Available stock, what&apos;s still waiting for a shelf, what&apos;s rejected, and where everything physically sits.</p>
         </div>
 
+        <PendingReceiveBanner />
+
         <div className="flex gap-2 mb-6 border-b overflow-x-auto">
           {TABS.map(t => (
             <button key={t} onClick={() => setActiveTab(t)}
@@ -46,6 +99,7 @@ export default function StockPage() {
         </div>
 
         {activeTab === 'Available' && <AvailableTab warehouses={warehouses} />}
+        {activeTab === 'Ledger' && <LedgerTab warehouses={warehouses} />}
         {activeTab === 'Put-Away Pending' && <PutAwayPendingTab />}
         {activeTab === 'QC Pending' && <QcPendingTab />}
         {activeTab === 'Hold' && <HoldTab />}
@@ -111,10 +165,10 @@ function AvailableTab({ warehouses }) {
           <tbody className="divide-y">
             {rows.length === 0 && <tr><td colSpan={6} className="text-center py-8 text-gray-400 text-xs">No stock found</td></tr>}
             {rows.map(r => (
-              <tr key={r.id} className="hover:bg-gray-50">
+              <tr key={r.id} className={`hover:bg-gray-50 ${r.isLowStock ? 'bg-red-50' : ''}`}>
                 <td className="px-3 py-2 text-xs">{r.itemName} <span className="text-gray-400 font-mono">({r.itemCode})</span></td>
                 <td className="px-3 py-2 text-xs text-gray-500">{r.warehouse?.name}</td>
-                <td className="px-3 py-2 text-xs font-bold text-green-600">{r.availableQty}</td>
+                <td className="px-3 py-2 text-xs font-bold text-green-600">{r.availableQty}{r.isLowStock && <span className="ml-1.5 px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-xs font-semibold">LOW</span>}</td>
                 <td className="px-3 py-2 text-xs text-gray-500">{r.reservedQty}</td>
                 <td className="px-3 py-2 text-xs text-yellow-600">{r.inQcQty}</td>
                 <td className="px-3 py-2 text-xs">
@@ -125,6 +179,135 @@ function AvailableTab({ warehouses }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+// ---------- TAB: Ledger (movement history - every stock transaction, with
+// a per-item drill-down) - ported from the old standalone /inventory/stock
+// page, which this one replaces. "Available" above answers "how much is
+// there now"; this answers "how did it get there" / "where did it go". ----------
+const TXN_COLORS = {
+  IQC_ACCEPT: 'bg-green-100 text-green-700',
+  IQC_REJECT: 'bg-red-100 text-red-600',
+  ISSUE: 'bg-orange-100 text-orange-700',
+  TRANSFER_IN: 'bg-blue-100 text-blue-700',
+  TRANSFER_OUT: 'bg-purple-100 text-purple-700',
+  ADJUSTMENT: 'bg-gray-100 text-gray-600',
+  GRN_RECEIPT: 'bg-teal-100 text-teal-700',
+};
+const fmtQty = n => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const fmtInr = n => n ? `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '₹0';
+
+function LedgerTab({ warehouses }) {
+  const [ledger, setLedger] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [txnType, setTxnType] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [itemLedger, setItemLedger] = useState([]);
+
+  const fetchList = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ page, limit: 20 });
+      if (warehouseId) params.set('warehouseId', warehouseId);
+      if (txnType) params.set('transactionType', txnType);
+      const d = await api(`/stock-ledger?${params}`);
+      setLedger(listOf(d));
+      setTotalPages(d?.totalPages || 1);
+      setTotal(d?.total ?? listOf(d).length);
+    } catch { /* silent */ }
+    setLoading(false);
+  }, [page, warehouseId, txnType]);
+  useEffect(() => { fetchList(); }, [fetchList]);
+
+  async function handleItemClick(itemCode) {
+    setSelectedItem(itemCode);
+    try { setItemLedger(listOf(await api(`/stock-ledger/item/${itemCode}`))); } catch { setItemLedger([]); }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-3 flex-wrap items-center">
+        <select className="border rounded-lg px-3 py-2 text-sm" value={txnType} onChange={e => { setTxnType(e.target.value); setPage(1); }}>
+          <option value="">All Types</option>
+          {Object.keys(TXN_COLORS).map(t => <option key={t}>{t}</option>)}
+        </select>
+        <select className="border rounded-lg px-3 py-2 text-sm" value={warehouseId} onChange={e => { setWarehouseId(e.target.value); setPage(1); }}>
+          <option value="">All Warehouses</option>
+          {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+        <span className="text-sm text-gray-500">{total} entries</span>
+      </div>
+      <div className="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-gray-600 text-xs uppercase">
+            <tr>{['Date', 'Type', 'Item Code', 'Warehouse', 'Reference', 'In Qty', 'Out Qty', 'Balance', 'Unit Cost', 'Total Cost'].map(h => <th key={h} className="px-3 py-3 text-left">{h}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {loading ? (
+              <tr><td colSpan={10} className="text-center py-10 text-gray-400">Loading...</td></tr>
+            ) : ledger.length === 0 ? (
+              <tr><td colSpan={10} className="text-center py-10 text-gray-400">No movements found</td></tr>
+            ) : ledger.map(l => (
+              <tr key={l.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => handleItemClick(l.itemCode)}>
+                <td className="px-3 py-3 text-xs text-gray-500">{new Date(l.transactionDate || l.createdAt).toLocaleDateString()}</td>
+                <td className="px-3 py-3"><span className={`px-2 py-1 rounded-full text-xs font-medium ${TXN_COLORS[l.transactionType] || 'bg-gray-100 text-gray-600'}`}>{l.transactionType?.replace(/_/g, ' ')}</span></td>
+                <td className="px-3 py-3 font-mono text-blue-600 text-xs">{l.itemCode}</td>
+                <td className="px-3 py-3 text-xs text-gray-500">{l.warehouse?.name}</td>
+                <td className="px-3 py-3 font-mono text-xs text-gray-500">{l.referenceNumber || '—'}</td>
+                <td className="px-3 py-3 text-green-600 font-medium">{l.inQty > 0 ? fmtQty(l.inQty) : '—'}</td>
+                <td className="px-3 py-3 text-red-500 font-medium">{l.outQty > 0 ? fmtQty(l.outQty) : '—'}</td>
+                <td className="px-3 py-3 font-bold">{fmtQty(l.balanceQty)}</td>
+                <td className="px-3 py-3 text-xs">{fmtInr(l.unitCost)}</td>
+                <td className="px-3 py-3 text-xs">{fmtInr(l.totalCost)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {totalPages > 1 && (
+        <div className="flex justify-center gap-2">
+          <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="px-3 py-1 rounded border text-sm disabled:opacity-40">Prev</button>
+          <span className="px-3 py-1 text-sm">{page} of {totalPages}</span>
+          <button disabled={page === totalPages} onClick={() => setPage(p => p + 1)} className="px-3 py-1 rounded border text-sm disabled:opacity-40">Next</button>
+        </div>
+      )}
+
+      {selectedItem && (
+        <div className="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center z-50 p-4" onClick={() => setSelectedItem(null)}>
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-screen overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="p-6 border-b flex justify-between sticky top-0 bg-white">
+              <h2 className="text-lg font-bold">Item Ledger — <span className="font-mono text-blue-600">{selectedItem}</span></h2>
+              <button onClick={() => setSelectedItem(null)} className="text-gray-400 text-xl">✕</button>
+            </div>
+            <div className="p-6">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-gray-500 text-xs uppercase">
+                  <tr>{['Date', 'Type', 'Reference', 'In', 'Out', 'Balance', 'Cost/Unit'].map(h => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y">
+                  {itemLedger.map(l => (
+                    <tr key={l.id}>
+                      <td className="px-3 py-2 text-xs text-gray-500">{new Date(l.createdAt).toLocaleDateString()}</td>
+                      <td className="px-3 py-2"><span className={`px-2 py-1 rounded text-xs ${TXN_COLORS[l.transactionType] || 'bg-gray-100 text-gray-600'}`}>{l.transactionType?.replace(/_/g, ' ')}</span></td>
+                      <td className="px-3 py-2 font-mono text-xs text-gray-400">{l.referenceNumber || '—'}</td>
+                      <td className="px-3 py-2 text-green-600">{l.inQty > 0 ? fmtQty(l.inQty) : '—'}</td>
+                      <td className="px-3 py-2 text-red-500">{l.outQty > 0 ? fmtQty(l.outQty) : '—'}</td>
+                      <td className="px-3 py-2 font-bold">{fmtQty(l.balanceQty)}</td>
+                      <td className="px-3 py-2 text-xs">{fmtInr(l.unitCost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
