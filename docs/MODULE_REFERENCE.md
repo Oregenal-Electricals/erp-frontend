@@ -435,9 +435,9 @@ Five reporting views for complete inventory visibility and audit trail.
 
 - **Tables:** Uses existing stock_ledger, stock_balance, stock_batches (read-only)
 - **API:** GET /stock-reports/ledger, /balance-summary, /item-card/:code, /batch-movements, /consumption
-- **Frontend:** `/inventory/reports` (5 tabs)
+- **Frontend:** `/inventory/reports` (9 tabs, merged with Module 52's registers below — see that module for the combined tab list)
 - **Ledger:** All movements with type filter, date range, warehouse filter
-- **Balance Summary:** All items with stock value and low stock alerts
+- **Balance Summary:** merged into the "Stock Register" tab (see Module 52) — same data, now with % of total and a totals row too
 - **Item Card:** Single item full history with running balance
 - **Batch Movements:** Batch-wise FIFO tracking with expiry
 - **Consumption:** Issue analysis sorted by value consumed
@@ -469,12 +469,12 @@ Real-time inventory command center for warehouse managers.
 
 ## Module 52 — Inventory Reports ✅
 
-Formal inventory registers and ABC analysis for management and auditors.
+Formal inventory registers and ABC analysis for management and auditors, now sharing one page with Module 49's stock-ledger reports (same "overlapping tabs" problem as the earlier Inventory consolidation phases — Stock Register and Balance Summary were two views of the same item-wise stock data).
 
 - **Tables:** Uses existing tables (read-only)
-- **API:** GET /inventory-reports/stock-register, /grn-register, /issue-register, /transfer-register, /abc-analysis
-- **Frontend:** `/inventory/inv-reports` (5 tabs)
-- **Stock Register:** Item-wise stock with value, % of total, totals row
+- **API:** GET /inventory-reports/grn-register, /issue-register, /transfer-register, /abc-analysis (the old /inventory-reports/stock-register endpoint is no longer called by the frontend — /stock-reports/balance-summary covers it, enhanced client-side)
+- **Frontend:** `/inventory/reports` — 9 tabs: Stock Register, Ledger, GRN Register, Issue Register, Transfer Register, Item Card, Batch Movements, Consumption, ABC Analysis. The old standalone `/inventory/inv-reports` page was removed.
+- **Stock Register:** Item-wise stock with value, % of total, totals row, low-stock highlight and search (merged from the old Balance Summary tab)
 - **GRN Register:** All GRNs with received/accepted/rejected qty and value
 - **Issue Register:** All issues with method (FIFO/FEFO), reference type, value
 - **Transfer Register:** All confirmed transfers with from/to warehouse
