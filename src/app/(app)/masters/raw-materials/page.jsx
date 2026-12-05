@@ -28,7 +28,7 @@ export default function RawMaterialsPage() {
     code: '', name: '', description: '', materialType: 'ELECTRONIC',
     categoryId: '', uomId: '', hsnCode: '', gstRate: 18,
     brand: '', partNumber: '', minStockLevel: '', maxStockLevel: '',
-    reorderQty: '', leadTimeDays: '', specifications: '',
+    leadTimeDays: '', specifications: '',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -75,7 +75,7 @@ export default function RawMaterialsPage() {
       code: '', name: '', description: '', materialType: 'ELECTRONIC',
       categoryId: '', uomId: '', hsnCode: '', gstRate: 18,
       brand: '', partNumber: '', minStockLevel: '', maxStockLevel: '',
-      reorderQty: '', leadTimeDays: '', specifications: '',
+      leadTimeDays: '', specifications: '',
     };
   }
 
@@ -94,7 +94,7 @@ export default function RawMaterialsPage() {
       uomId: m.uomId || '', hsnCode: m.hsnCode || '', gstRate: m.gstRate ?? 18,
       brand: m.brand || '', partNumber: m.partNumber || '',
       minStockLevel: m.minStockLevel || '', maxStockLevel: m.maxStockLevel || '',
-      reorderQty: m.reorderQty || '', leadTimeDays: m.leadTimeDays || '',
+      leadTimeDays: m.leadTimeDays || '',
       specifications: m.specifications ? JSON.stringify(m.specifications, null, 2) : '',
     });
     setError('');
@@ -105,7 +105,7 @@ export default function RawMaterialsPage() {
     setSaving(true); setError('');
     const body = { ...form };
     if (editItem) delete body.code; // UpdateRawMaterialDto doesn't accept code (immutable) - forbidNonWhitelisted rejects it if present
-    ['minStockLevel', 'maxStockLevel', 'reorderQty'].forEach(k => {
+    ['minStockLevel', 'maxStockLevel'].forEach(k => {
       if (body[k] !== '') body[k] = parseFloat(body[k]); else delete body[k];
     });
     if (body.leadTimeDays !== '') body.leadTimeDays = parseInt(body.leadTimeDays); else delete body.leadTimeDays;
@@ -305,10 +305,6 @@ export default function RawMaterialsPage() {
                   <div>
                     <label className="block text-sm text-gray-600 mb-1">Max Stock Level</label>
                     <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.maxStockLevel} onChange={e => setForm(f => ({ ...f, maxStockLevel: e.target.value }))} />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-gray-600 mb-1">Reorder Qty</label>
-                    <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.reorderQty} onChange={e => setForm(f => ({ ...f, reorderQty: e.target.value }))} />
                   </div>
                   <div>
                     <label className="block text-sm text-gray-600 mb-1">Lead Time (days)</label>
