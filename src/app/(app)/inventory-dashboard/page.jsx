@@ -93,7 +93,10 @@ export default function InventoryDashboardPage() {
                       {alerts.lowStock.map((it, i) => (
                         <div key={i} className="py-2 flex justify-between text-sm">
                           <span className="text-gray-700">{it.itemName}</span>
-                          <span className="font-medium text-red-600">{it.availableQty}</span>
+                          <span className="font-medium text-red-600">
+                            {it.availableQty}
+                            {it.minStockLevel != null && <span className="text-gray-400 font-normal"> / min {it.minStockLevel}</span>}
+                          </span>
                         </div>
                       ))}
                     </div>

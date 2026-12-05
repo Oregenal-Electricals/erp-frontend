@@ -1,5 +1,5 @@
 'use client';
-// xlsx loaded dynamically
+// exceljs loaded dynamically (2026-12-05: replaced unpatched `xlsx` package)
 import { useState, useEffect } from 'react';
 import AppLayout from '@/components/layout/AppLayout';
 
@@ -476,20 +476,27 @@ export default function AttendancePage() {
                 >⬇ CSV Template</button>
                 <button
                   onClick={async()=>{
-                    const XLSX = await import('xlsx');
-                    const wb = XLSX.utils.book_new();
+                    // SECURITY (2026-12-05 audit follow-up): replaced the
+                    // unpatched `xlsx` (SheetJS) package with `exceljs`.
+                    const ExcelJS = await import('exceljs');
+                    const headers = ['employeeNumber','date','status','inTime','outTime','remarks'];
                     const data = [
-                      ['employeeNumber','date','status','inTime','outTime','remarks'],
                       ['EMP-001','2026-07-08','PRESENT','09:00','18:00',''],
                       ['EMP-002','2026-07-08','PRESENT','09:15','18:00','Late arrival'],
                       ['EMP-003','2026-07-08','ABSENT','','','Sick leave'],
                       ['EMP-004','2026-07-08','HALF_DAY','09:00','13:00',''],
                       ['EMP-005','2026-07-08','LEAVE','','','Annual leave'],
                     ];
-                    const ws = XLSX.utils.aoa_to_sheet(data);
-                    ws['!cols'] = [{wch:15},{wch:12},{wch:12},{wch:10},{wch:10},{wch:20}];
-                    XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
-                    XLSX.writeFile(wb, 'attendance-template.xlsx');
+                    const workbook = new ExcelJS.Workbook();
+                    const sheet = workbook.addWorksheet('Attendance');
+                    sheet.columns = [15,12,12,10,10,20].map((width,i)=>({ header: headers[i], width }));
+                    data.forEach(row=>sheet.addRow(row));
+                    const buffer = await workbook.xlsx.writeBuffer();
+                    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href=url; a.download='attendance-template.xlsx'; a.click();
+                    URL.revokeObjectURL(url);
                   }}
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium"
                 >⬇ Excel Template</button>
@@ -505,7 +512,7 @@ export default function AttendancePage() {
                   <label className="block text-xs text-gray-500 mb-2">Upload File (CSV / Excel / PDF)</label>
                   <input
                     type="file"
-                    accept=".csv,.xlsx,.xls,.pdf"
+                    accept=".csv,.xlsx,.pdf"
                     className="w-full border rounded-lg px-3 py-2 text-sm"
                     onChange={async(e)=>{
                       const file = e.target.files[0];
@@ -523,12 +530,43 @@ export default function AttendancePage() {
                             headers.forEach((h,i)=>obj[h]=vals[i]||'');
                             return obj;
                           });
-                        } else if (file.name.endsWith('.xlsx')||file.name.endsWith('.xls')) {
-                          const XLSX = await import('xlsx');
+                        } else if (file.name.endsWith('.xls')) {
+                          // SECURITY (2026-12-05 audit follow-up): legacy binary
+                          // .xls is no longer accepted - the only library that
+                          // could read it (`xlsx`/SheetJS) has unpatched CVEs;
+                          // exceljs (used below for .xlsx) doesn't support it.
+                          setUploadError('Legacy ".xls" files are no longer supported - please re-save as .xlsx and upload again.');
+                          return;
+                        } else if (file.name.endsWith('.xlsx')) {
+                          // SECURITY (2026-12-05 audit follow-up): replaced the
+                          // unpatched `xlsx` (SheetJS) package with `exceljs`.
+                          const ExcelJS = await import('exceljs');
                           const buf = await file.arrayBuffer();
-                          const wb = XLSX.read(buf);
-                          const ws = wb.Sheets[wb.SheetNames[0]];
-                          const data = XLSX.utils.sheet_to_json(ws, {defval:''});
+                          const workbook = new ExcelJS.Workbook();
+                          await workbook.xlsx.load(buf);
+                          const worksheet = workbook.worksheets[0];
+                          const normalize = (v)=>{
+                            if (v===null||v===undefined) return '';
+                            if (typeof v==='object') {
+                              if (v instanceof Date) return v;
+                              if (Array.isArray(v.richText)) return v.richText.map(rt=>rt.text).join('');
+                              if ('result' in v) return v.result ?? '';
+                              if ('text' in v) return v.text;
+                            }
+                            return v;
+                          };
+                          const headerRow = worksheet ? worksheet.getRow(1) : null;
+                          const headers = headerRow ? (headerRow.values||[]).slice(1).map(h=>normalize(h)===''||normalize(h)==null?'':String(normalize(h)).trim()) : [];
+                          const data = [];
+                          if (worksheet) {
+                            worksheet.eachRow((row, rowNumber)=>{
+                              if (rowNumber===1) return;
+                              const values = (row.values||[]).slice(1);
+                              const obj = {};
+                              headers.forEach((h,i)=>{ obj[h] = normalize(values[i]); });
+                              data.push(obj);
+                            });
+                          }
                           rows = data.map(r=>({
                             employeeNumber: String(r.employeeNumber||r['Employee Number']||r['Emp No']||'').trim(),
                             date: String(r.date||r['Date']||'').trim(),

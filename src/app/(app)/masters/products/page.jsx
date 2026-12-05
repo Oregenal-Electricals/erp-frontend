@@ -32,6 +32,7 @@ export default function ProductsPage() {
     categoryId: '', uomId: '', hsnCode: '', gstRate: 18,
     brand: '', model: '', revision: '', drawingNumber: '',
     minOrderQty: '', leadTimeDays: '', specifications: '',
+    minStockLevel: '', maxStockLevel: '', reorderQty: '',
     hourlyTarget: '', dailyTarget: '',
   });
   const [saving, setSaving] = useState(false);
@@ -95,6 +96,7 @@ export default function ProductsPage() {
       categoryId: '', uomId: '', hsnCode: '', gstRate: 18,
       brand: '', model: '', revision: '', drawingNumber: '',
       minOrderQty: '', leadTimeDays: '', specifications: '',
+      minStockLevel: '', maxStockLevel: '', reorderQty: '',
       hourlyTarget: '', dailyTarget: '',
     };
   }
@@ -116,6 +118,7 @@ export default function ProductsPage() {
       drawingNumber: p.drawingNumber || '', minOrderQty: p.minOrderQty || '',
       leadTimeDays: p.leadTimeDays || '',
       specifications: p.specifications ? JSON.stringify(p.specifications, null, 2) : '',
+      minStockLevel: p.minStockLevel ?? '', maxStockLevel: p.maxStockLevel ?? '', reorderQty: p.reorderQty ?? '',
       hourlyTarget: p.hourlyTarget ?? '', dailyTarget: p.dailyTarget ?? '',
     });
     setError('');
@@ -130,6 +133,13 @@ export default function ProductsPage() {
     else delete body.minOrderQty;
     if (body.leadTimeDays) body.leadTimeDays = parseInt(body.leadTimeDays);
     else delete body.leadTimeDays;
+    // 0 is a legitimate threshold (e.g. "alert only once this item is
+    // fully out of stock") - only an empty field omits the key, same
+    // "empty vs 0" distinction already used for hourlyTarget/dailyTarget
+    // below.
+    if (body.minStockLevel !== '') body.minStockLevel = parseFloat(body.minStockLevel); else delete body.minStockLevel;
+    if (body.maxStockLevel !== '') body.maxStockLevel = parseFloat(body.maxStockLevel); else delete body.maxStockLevel;
+    if (body.reorderQty !== '') body.reorderQty = parseFloat(body.reorderQty); else delete body.reorderQty;
     if (body.gstRate !== '') body.gstRate = parseFloat(body.gstRate);
     if (body.specifications) {
       try { body.specifications = JSON.parse(body.specifications); }
@@ -350,6 +360,18 @@ export default function ProductsPage() {
                   <div>
                     <label className="block text-sm text-gray-600 mb-1">Lead Time (days)</label>
                     <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.leadTimeDays} onChange={e => setForm(f => ({ ...f, leadTimeDays: e.target.value }))} />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-600 mb-1">Min Stock Level</label>
+                    <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.minStockLevel} onChange={e => setForm(f => ({ ...f, minStockLevel: e.target.value }))} />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-600 mb-1">Max Stock Level</label>
+                    <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.maxStockLevel} onChange={e => setForm(f => ({ ...f, maxStockLevel: e.target.value }))} />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-600 mb-1">Reorder Qty</label>
+                    <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.reorderQty} onChange={e => setForm(f => ({ ...f, reorderQty: e.target.value }))} />
                   </div>
                   <div className="col-span-2">
                     <label className="block text-sm text-gray-600 mb-1">Specifications (JSON)</label>
