@@ -32,7 +32,7 @@ export default function ProductsPage() {
     categoryId: '', uomId: '', hsnCode: '', gstRate: 18,
     brand: '', model: '', revision: '', drawingNumber: '',
     minOrderQty: '', leadTimeDays: '', specifications: '',
-    minStockLevel: '', maxStockLevel: '', reorderQty: '',
+    minStockLevel: '', maxStockLevel: '',
     hourlyTarget: '', dailyTarget: '',
   });
   const [saving, setSaving] = useState(false);
@@ -96,7 +96,7 @@ export default function ProductsPage() {
       categoryId: '', uomId: '', hsnCode: '', gstRate: 18,
       brand: '', model: '', revision: '', drawingNumber: '',
       minOrderQty: '', leadTimeDays: '', specifications: '',
-      minStockLevel: '', maxStockLevel: '', reorderQty: '',
+      minStockLevel: '', maxStockLevel: '',
       hourlyTarget: '', dailyTarget: '',
     };
   }
@@ -118,7 +118,7 @@ export default function ProductsPage() {
       drawingNumber: p.drawingNumber || '', minOrderQty: p.minOrderQty || '',
       leadTimeDays: p.leadTimeDays || '',
       specifications: p.specifications ? JSON.stringify(p.specifications, null, 2) : '',
-      minStockLevel: p.minStockLevel ?? '', maxStockLevel: p.maxStockLevel ?? '', reorderQty: p.reorderQty ?? '',
+      minStockLevel: p.minStockLevel ?? '', maxStockLevel: p.maxStockLevel ?? '',
       hourlyTarget: p.hourlyTarget ?? '', dailyTarget: p.dailyTarget ?? '',
     });
     setError('');
@@ -139,7 +139,6 @@ export default function ProductsPage() {
     // below.
     if (body.minStockLevel !== '') body.minStockLevel = parseFloat(body.minStockLevel); else delete body.minStockLevel;
     if (body.maxStockLevel !== '') body.maxStockLevel = parseFloat(body.maxStockLevel); else delete body.maxStockLevel;
-    if (body.reorderQty !== '') body.reorderQty = parseFloat(body.reorderQty); else delete body.reorderQty;
     if (body.gstRate !== '') body.gstRate = parseFloat(body.gstRate);
     if (body.specifications) {
       try { body.specifications = JSON.parse(body.specifications); }
@@ -368,10 +367,6 @@ export default function ProductsPage() {
                   <div>
                     <label className="block text-sm text-gray-600 mb-1">Max Stock Level</label>
                     <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.maxStockLevel} onChange={e => setForm(f => ({ ...f, maxStockLevel: e.target.value }))} />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-gray-600 mb-1">Reorder Qty</label>
-                    <input type="number" className="w-full border rounded-lg px-3 py-2 text-sm" value={form.reorderQty} onChange={e => setForm(f => ({ ...f, reorderQty: e.target.value }))} />
                   </div>
                   <div className="col-span-2">
                     <label className="block text-sm text-gray-600 mb-1">Specifications (JSON)</label>
