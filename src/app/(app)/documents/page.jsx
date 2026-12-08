@@ -7,8 +7,8 @@ function getToken() { if (typeof window !== 'undefined') return localStorage.get
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}) : '—';
 const fmtSize = b => b < 1024 ? b+' B' : b < 1048576 ? (b/1024).toFixed(1)+' KB' : (b/1048576).toFixed(1)+' MB';
 
-const CATEGORIES = ['PURCHASE','QUALITY','SALES','FINANCE','HR','PRODUCTION','GENERAL'];
-const CAT_COLORS = { PURCHASE:'bg-blue-100 text-blue-700', QUALITY:'bg-yellow-100 text-yellow-700', SALES:'bg-green-100 text-green-700', FINANCE:'bg-purple-100 text-purple-700', HR:'bg-pink-100 text-pink-700', PRODUCTION:'bg-orange-100 text-orange-700', GENERAL:'bg-gray-100 text-gray-600' };
+const CATEGORIES = ['PURCHASE','QUALITY','SALES','FINANCE','HR','PRODUCTION','COMPLIANCE','GENERAL'];
+const CAT_COLORS = { PURCHASE:'bg-blue-100 text-blue-700', QUALITY:'bg-yellow-100 text-yellow-700', SALES:'bg-green-100 text-green-700', FINANCE:'bg-purple-100 text-purple-700', HR:'bg-pink-100 text-pink-700', PRODUCTION:'bg-orange-100 text-orange-700', COMPLIANCE:'bg-teal-100 text-teal-700', GENERAL:'bg-gray-100 text-gray-600' };
 const FILE_ICONS = { PDF:'📄', IMAGE:'🖼️', EXCEL:'📊', WORD:'📝', OTHER:'📎' };
 
 export default function DocumentsPage() {

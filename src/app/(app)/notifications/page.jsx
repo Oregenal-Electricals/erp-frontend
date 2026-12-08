@@ -16,6 +16,8 @@ const TYPE_CONFIG = {
   PAYMENT_RECEIVED:{ icon:'💰', color:'bg-green-100 text-green-700',  label:'Payment' },
   QUALITY_ALERT:   { icon:'🔍', color:'bg-yellow-100 text-yellow-700',label:'Quality' },
   TASK_ASSIGNED:   { icon:'📌', color:'bg-indigo-100 text-indigo-700',label:'Task' },
+  DOCUMENT_EXPIRY_WARNING: { icon:'📄', color:'bg-amber-100 text-amber-700', label:'Certificate Expiring' },
+  DOCUMENT_EXPIRED:        { icon:'📄', color:'bg-red-100 text-red-700',     label:'Certificate Expired' },
 };
 
 const PRIORITY_COLORS = { LOW:'border-l-gray-300', MEDIUM:'border-l-blue-400', HIGH:'border-l-orange-400', URGENT:'border-l-red-500' };
